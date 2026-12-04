@@ -1,0 +1,13 @@
+# 機密：不要上傳
+.env
+.env.*
+!.env.example
+data/
+*.pem
+*.key
+.cloudflared/
+server.js.bak
+
+# 執行產生的檔案
+node_modules/
+*.log

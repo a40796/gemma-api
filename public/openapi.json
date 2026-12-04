@@ -1,0 +1,75 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Gemma API", "version": "1.0.0", "description": "呼叫本機 Ollama 上的 Gemma 模型。人看的文件在 /docs。" },
+  "servers": [{ "url": "https://ai.kansoapp.org" }, { "url": "http://localhost:3000" }],
+  "components": {
+    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" } },
+    "schemas": {
+      "Error": { "type": "object", "properties": { "error": { "type": "object", "properties": { "code": { "type": "string" }, "message": { "type": "string" } } } } },
+      "Message": { "type": "object", "required": ["role", "content"], "properties": { "role": { "type": "string", "enum": ["user", "assistant", "system"] }, "content": { "type": "string", "maxLength": 8000 } } }
+    }
+  },
+  "paths": {
+    "/api/register": {
+      "post": {
+        "summary": "註冊新帳號（成功直接回傳 token）",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["username", "password"], "properties": { "username": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{3,32}$" }, "password": { "type": "string", "minLength": 8, "maxLength": 128 }, "invite_code": { "type": "string", "description": "註冊模式為 invite 時必填" } } } } } },
+        "responses": {
+          "201": { "description": "成功，格式同 /api/login" },
+          "400": { "description": "invalid_username / weak_password", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "invalid_invite_code / registration_closed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "username_taken", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "description": "太頻繁" }
+        }
+      }
+    },
+    "/api/auth/config": {
+      "get": { "summary": "註冊模式", "responses": { "200": { "description": "成功", "content": { "application/json": { "schema": { "type": "object", "properties": { "registration": { "type": "string", "enum": ["open", "invite", "closed"] } } } } } } } }
+    },
+    "/api/me": {
+      "get": { "summary": "目前登入的使用者", "security": [{ "bearer": [] }], "responses": { "200": { "description": "成功", "content": { "application/json": { "schema": { "type": "object", "properties": { "username": { "type": "string" }, "role": { "type": "string", "enum": ["admin", "user"] } } } } } }, "401": { "description": "未登入" } } }
+    },
+    "/api/login": {
+      "post": {
+        "summary": "用帳密換取 JWT",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["username", "password"], "properties": { "username": { "type": "string" }, "password": { "type": "string" } } } } } },
+        "responses": {
+          "200": { "description": "成功", "content": { "application/json": { "schema": { "type": "object", "properties": { "token": { "type": "string" }, "token_type": { "type": "string", "example": "Bearer" }, "expires_at": { "type": "string", "format": "date-time" } } } } } },
+          "401": { "description": "帳密錯誤", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "description": "太頻繁" }
+        }
+      }
+    },
+    "/api/chat": {
+      "post": {
+        "summary": "與模型對話",
+        "security": [{ "bearer": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": {
+          "prompt": { "type": "string", "maxLength": 8000 },
+          "messages": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/Message" } },
+          "system": { "type": "string" },
+          "model": { "type": "string", "example": "gemma4:latest" },
+          "stream": { "type": "boolean", "default": false },
+          "options": { "type": "object", "properties": { "temperature": { "type": "number" }, "top_p": { "type": "number" }, "top_k": { "type": "integer" }, "num_predict": { "type": "integer" }, "seed": { "type": "integer" } } }
+        } } } } },
+        "responses": {
+          "200": { "description": "成功（stream=true 時為 text/event-stream）", "content": {
+            "application/json": { "schema": { "type": "object", "properties": { "reply": { "type": "string" }, "model": { "type": "string" }, "usage": { "type": "object", "properties": { "prompt_tokens": { "type": "integer" }, "completion_tokens": { "type": "integer" } } }, "duration_ms": { "type": "integer" } } } },
+            "text/event-stream": { "schema": { "type": "string" } } } },
+          "400": { "description": "請求錯誤", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "未登入或 token 過期" },
+          "429": { "description": "太頻繁" },
+          "502": { "description": "模型錯誤" },
+          "503": { "description": "Ollama 未執行" },
+          "504": { "description": "模型逾時" }
+        }
+      }
+    },
+    "/api/models": {
+      "get": { "summary": "可用模型", "security": [{ "bearer": [] }], "responses": { "200": { "description": "成功", "content": { "application/json": { "schema": { "type": "object", "properties": { "default": { "type": "string" }, "models": { "type": "array", "items": { "type": "string" } } } } } } } } }
+    },
+    "/api/health": {
+      "get": { "summary": "健康檢查", "responses": { "200": { "description": "正常" }, "503": { "description": "Ollama 無法連線" } } }
+    }
+  }
+}

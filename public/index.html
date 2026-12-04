@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemma 聊天</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --muted:#6b7280; --accent:#2563eb; --border:#e5e7eb; --me:#2563eb; --meText:#fff; --bot:#eef1f5; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --text:#e6e8ee; --muted:#9aa3b2; --accent:#60a5fa; --border:#2a2f3a; --me:#2563eb; --meText:#fff; --bot:#222733; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--border); background:var(--card); }
+  header h1 { font-size:18px; margin:0; }
+  header a, header button { color:var(--accent); background:none; border:none; font-size:14px; cursor:pointer; text-decoration:none; margin-left:12px; }
+  main { max-width:820px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; }
+  #login { max-width:360px; margin:60px auto; }
+  input, textarea, select { width:100%; padding:10px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
+  label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
+  .btn { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:10px 16px; font:inherit; cursor:pointer; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  #log { min-height:50vh; display:flex; flex-direction:column; gap:10px; margin-bottom:12px; }
+  .msg { padding:10px 14px; border-radius:12px; max-width:85%; white-space:pre-wrap; word-wrap:break-word; line-height:1.5; }
+  .me { align-self:flex-end; background:var(--me); color:var(--meText); }
+  .bot { align-self:flex-start; background:var(--bot); }
+  .err { align-self:center; color:#dc2626; font-size:14px; }
+  form.send { display:flex; gap:8px; align-items:flex-end; }
+  form.send textarea { resize:vertical; min-height:48px; max-height:200px; }
+  .row { display:flex; gap:8px; align-items:center; margin-bottom:12px; font-size:13px; color:var(--muted); }
+  .row select { width:auto; padding:6px; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gemma 聊天</h1>
+  <div><span id="who" style="font-size:14px;color:var(--muted)"></span><a href="/docs">API 文件</a><button id="logout" class="hidden">登出</button></div>
+</header>
+<main>
+  <form id="login" class="card">
+    <h2 id="formTitle" style="margin-top:0">登入</h2>
+    <label for="u">帳號</label><input id="u" autocomplete="username" required>
+    <label for="p">密碼</label><input id="p" type="password" autocomplete="current-password" required>
+    <div id="regFields" class="hidden">
+      <label for="p2">再輸入一次密碼</label><input id="p2" type="password" autocomplete="new-password">
+      <div id="inviteField"><label for="inv">邀請碼</label><input id="inv" autocomplete="off"></div>
+      <p class="muted" style="font-size:12px;color:var(--muted);margin:8px 0 0">帳號 3 到 32 個英數字或 _ . -，密碼至少 8 個字元</p>
+    </div>
+    <p id="loginErr" class="err" style="margin:12px 0 0"></p>
+    <button id="submitBtn" class="btn" style="margin-top:16px;width:100%">登入</button>
+    <p id="switchRow" class="hidden" style="text-align:center;font-size:14px;margin:14px 0 0"><span id="switchText">還沒有帳號？</span> <a href="#" id="switchMode" style="color:var(--accent)">註冊</a></p>
+  </form>
+
+  <section id="chat" class="hidden">
+    <div class="row">模型 <select id="model"></select> <button id="clear" class="btn" style="padding:6px 10px;font-size:13px">清除對話</button></div>
+    <div id="log"></div>
+    <form class="send" id="send">
+      <textarea id="input" placeholder="輸入訊息，Enter 送出，Shift+Enter 換行" required></textarea>
+      <button class="btn" id="go">送出</button>
+    </form>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let token = null, history = [];
+try { token = sessionStorage.getItem('token'); } catch {}
+
+function show(loggedIn) {
+  $('login').classList.toggle('hidden', loggedIn);
+  $('chat').classList.toggle('hidden', !loggedIn);
+  $('logout').classList.toggle('hidden', !loggedIn);
+  if (loggedIn) loadModels();
+}
+function logout() { token = null; try { sessionStorage.removeItem('token'); sessionStorage.removeItem('who'); } catch {} $('who').textContent = ''; history = []; $('log').innerHTML = ''; show(false); }
+function add(cls, text) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('log').appendChild(d); d.scrollIntoView({ block: 'end' }); return d; }
+
+async function loadModels() {
+  const r = await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } });
+  if (r.status === 401) return logout();
+  const j = await r.json();
+  $('model').innerHTML = j.models.map(m => `<option ${m === j.default ? 'selected' : ''}>${m}</option>`).join('');
+}
+
+let mode = 'login', regMode = 'closed';
+fetch('/api/auth/config').then(r => r.json()).then(c => {
+  regMode = c.registration;
+  $('switchRow').classList.toggle('hidden', regMode === 'closed');
+  $('inviteField').classList.toggle('hidden', regMode !== 'invite');
+}).catch(() => {});
+function setMode(m) {
+  mode = m; const reg = m === 'register';
+  $('formTitle').textContent = $('submitBtn').textContent = reg ? '註冊' : '登入';
+  $('regFields').classList.toggle('hidden', !reg);
+  $('p').autocomplete = reg ? 'new-password' : 'current-password';
+  $('switchText').textContent = reg ? '已經有帳號？' : '還沒有帳號？';
+  $('switchMode').textContent = reg ? '登入' : '註冊';
+  $('loginErr').textContent = '';
+}
+$('switchMode').onclick = e => { e.preventDefault(); setMode(mode === 'login' ? 'register' : 'login'); };
+
+$('login').onsubmit = async e => {
+  e.preventDefault(); $('loginErr').textContent = '';
+  const body = { username: $('u').value.trim(), password: $('p').value };
+  if (mode === 'register') {
+    if (body.password !== $('p2').value) return $('loginErr').textContent = '兩次密碼不一樣';
+    if (regMode === 'invite') body.invite_code = $('inv').value.trim();
+  }
+  $('submitBtn').disabled = true;
+  try {
+    const r = await fetch(mode === 'register' ? '/api/register' : '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) return $('loginErr').textContent = j.error?.message || '失敗';
+    token = j.token; try { sessionStorage.setItem('token', token); sessionStorage.setItem('who', j.user.username); } catch {}
+    $('who').textContent = j.user.username;
+    $('p').value = $('p2').value = ''; setMode('login'); show(true);
+  } catch { $('loginErr').textContent = '連線失敗'; }
+  finally { $('submitBtn').disabled = false; }
+};
+try { $('who').textContent = token ? (sessionStorage.getItem('who') || '') : ''; } catch {}
+$('logout').onclick = logout;
+$('clear').onclick = () => { history = []; $('log').innerHTML = ''; };
+$('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('send').requestSubmit(); } });
+
+$('send').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('input').value.trim(); if (!text) return;
+  $('input').value = ''; $('go').disabled = true;
+  add('me', text); history.push({ role: 'user', content: text });
+  const bot = add('bot', '…'); let reply = '';
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ messages: history.slice(-20), model: $('model').value, stream: true }) });
+    if (r.status === 401) { bot.remove(); add('err', '登入已過期，請重新登入'); history.pop(); return setTimeout(logout, 1200); }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error?.message || ('HTTP ' + r.status)); }
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = (block.match(/^event: (.*)$/m) || [])[1] || 'message';
+        const data = (block.match(/^data: (.*)$/m) || [])[1]; if (!data) continue;
+        const j = JSON.parse(data);
+        if (ev === 'error') throw new Error(j.message);
+        if (j.delta) { reply += j.delta; bot.textContent = reply; bot.scrollIntoView({ block: 'end' }); }
+      }
+    }
+    history.push({ role: 'assistant', content: reply });
+  } catch (err) {
+    if (!reply) bot.remove(); history.pop();
+    add('err', '錯誤：' + err.message);
+  } finally { $('go').disabled = false; $('input').focus(); }
+};
+show(!!token);
+</script>
+</body>
+</html>

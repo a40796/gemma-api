@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemma API 文件</title>
+<style>
+  :root { --bg:#fff; --text:#1d2330; --muted:#6b7280; --accent:#2563eb; --border:#e5e7eb; --code:#f3f4f6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --text:#e6e8ee; --muted:#9aa3b2; --accent:#60a5fa; --border:#2a2f3a; --code:#1b1f27; } }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif; line-height:1.65; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { margin-bottom:4px; } h2 { margin-top:40px; border-bottom:1px solid var(--border); padding-bottom:6px; } h3 { margin-top:28px; }
+  a { color:var(--accent); }
+  code, pre { font-family:ui-monospace,Consolas,monospace; font-size:13.5px; }
+  code { background:var(--code); padding:1px 5px; border-radius:4px; }
+  pre { background:var(--code); padding:14px; border-radius:8px; overflow-x:auto; }
+  pre code { background:none; padding:0; }
+  table { border-collapse:collapse; width:100%; font-size:14px; display:block; overflow-x:auto; }
+  th, td { border:1px solid var(--border); padding:6px 10px; text-align:left; vertical-align:top; }
+  .m { display:inline-block; font-weight:600; font-size:12px; padding:2px 8px; border-radius:4px; color:#fff; margin-right:6px; }
+  .get { background:#059669; } .post { background:#2563eb; }
+  .muted { color:var(--muted); }
+  nav { font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Gemma API 文件</h1>
+<p class="muted">透過 HTTP 呼叫在本機 Ollama 上執行的 Gemma 模型。Base URL：<code id="base"></code> · <a href="/openapi.json">OpenAPI JSON</a> · <a href="/">聊天介面</a></p>
+
+<nav>目錄：<a href="#quick">快速開始</a> · <a href="#auth">驗證</a> · <a href="#register">註冊</a> · <a href="#login">登入</a> · <a href="#me">目前使用者</a> · <a href="#chat">聊天</a> · <a href="#stream">串流</a> · <a href="#models">模型列表</a> · <a href="#health">健康檢查</a> · <a href="#errors">錯誤格式</a> · <a href="#limits">限制</a></nav>
+
+<h2 id="quick">快速開始</h2>
+<p>1. 用 <a href="#register">/api/register</a> 註冊（或用既有帳號），2. 用帳密換取 token，3. 帶著 token 呼叫 <code>/api/chat</code>。</p>
+<pre><code>curl -X POST <span class="b"></span>/api/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"你的帳號","password":"你的密碼"}'
+
+curl -X POST <span class="b"></span>/api/chat \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer &lt;token&gt;" \
+  -d '{"prompt":"用一句話介紹台北"}'</code></pre>
+
+<p>JavaScript：</p>
+<pre><code>const base = '<span class="b"></span>';
+const { token } = await (await fetch(base + '/api/login', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ username: '你的帳號', password: '你的密碼' })
+})).json();
+
+const res = await fetch(base + '/api/chat', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+  body: JSON.stringify({ prompt: '你好' })
+});
+console.log((await res.json()).reply);</code></pre>
+
+<p>Python：</p>
+<pre><code>import requests
+base = '<span class="b"></span>'
+token = requests.post(f'{base}/api/login', json={'username': '你的帳號', 'password': '你的密碼'}).json()['token']
+r = requests.post(f'{base}/api/chat', json={'prompt': '你好'}, headers={'Authorization': f'Bearer {token}'})
+print(r.json()['reply'])</code></pre>
+
+<h2 id="auth">驗證</h2>
+<p>除了 <code>/api/register</code>、<code>/api/login</code>、<code>/api/auth/config</code> 與 <code>/api/health</code>，所有端點都需要在標頭帶 JWT：</p>
+<pre><code>Authorization: Bearer &lt;token&gt;</code></pre>
+<p>token 預設 1 小時後過期（回傳 <code>401 token_expired</code>），過期後重新登入即可。</p>
+
+<h2 id="register"><span class="m post">POST</span>/api/register</h2>
+<p>建立新帳號，成功後直接回傳 token（不用再登入一次）。是否開放註冊看 <a href="#authconfig">/api/auth/config</a>。</p>
+<table><tr><th>欄位</th><th>型別</th><th>說明</th></tr>
+<tr><td><code>username</code></td><td>string</td><td>必填，3 到 32 個英數字或 <code>_ . -</code>，不分大小寫不可重複</td></tr>
+<tr><td><code>password</code></td><td>string</td><td>必填，8 到 128 個字元</td></tr>
+<tr><td><code>invite_code</code></td><td>string</td><td>註冊模式為 <code>invite</code> 時必填</td></tr></table>
+<p>成功 <code>201</code>：格式和登入相同。</p>
+<p>失敗：<code>400 invalid_username</code>、<code>400 weak_password</code>、<code>403 invalid_invite_code</code>、<code>403 registration_closed</code>、<code>409 username_taken</code>、<code>429 rate_limited</code>（每個 IP 每小時 5 次）。</p>
+<pre><code>curl -X POST <span class="b"></span>/api/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"amy","password":"至少8個字元","invite_code":"邀請碼"}'</code></pre>
+
+<h3 id="authconfig"><span class="m get">GET</span>/api/auth/config</h3>
+<p>不需 token。回傳目前註冊模式：<code>open</code>（任何人可註冊）、<code>invite</code>（需邀請碼）、<code>closed</code>（關閉）。</p>
+<pre><code>{ "registration": "invite" }</code></pre>
+
+<h2 id="login"><span class="m post">POST</span>/api/login</h2>
+<p>用帳密換取 token。</p>
+<table><tr><th>欄位</th><th>型別</th><th>說明</th></tr>
+<tr><td><code>username</code></td><td>string</td><td>必填</td></tr>
+<tr><td><code>password</code></td><td>string</td><td>必填</td></tr></table>
+<p>成功 <code>200</code>：</p>
+<pre><code>{
+  "token": "eyJhbGciOi...",
+  "token_type": "Bearer",
+  "expires_at": "2026-12-04T17:00:00.000Z",
+  "user": { "username": "amy", "role": "user" }
+}</code></pre>
+<p>失敗：<code>400 bad_request</code>、<code>401 invalid_credentials</code>、<code>429 rate_limited</code>（每個 IP 15 分鐘內最多 10 次）。</p>
+
+<h2 id="chat"><span class="m post">POST</span>/api/chat</h2>
+<p>送訊息給模型。<code>prompt</code> 與 <code>messages</code> 二擇一。</p>
+<table><tr><th>欄位</th><th>型別</th><th>說明</th></tr>
+<tr><td><code>prompt</code></td><td>string</td><td>單一問題（最多 8000 字元）</td></tr>
+<tr><td><code>messages</code></td><td>array</td><td>多輪對話，每則 <code>{"role":"user|assistant|system","content":"..."}</code>，最多 50 則</td></tr>
+<tr><td><code>system</code></td><td>string</td><td>選填，系統提示（例如「你是一位翻譯」）</td></tr>
+<tr><td><code>model</code></td><td>string</td><td>選填，預設 <code>gemma4:latest</code>，可用值見 <a href="#models">/api/models</a></td></tr>
+<tr><td><code>stream</code></td><td>boolean</td><td>選填，<code>true</code> 時用 SSE 串流回傳，見<a href="#stream">串流</a></td></tr>
+<tr><td><code>options</code></td><td>object</td><td>選填：<code>temperature</code>、<code>top_p</code>、<code>top_k</code>、<code>num_predict</code>（最多產生幾個 token）、<code>seed</code></td></tr></table>
+
+<p>多輪對話範例：</p>
+<pre><code>{
+  "system": "你是一位簡潔的助理，用繁體中文回答",
+  "messages": [
+    { "role": "user", "content": "台灣最高的山是？" },
+    { "role": "assistant", "content": "玉山，海拔約 3952 公尺。" },
+    { "role": "user", "content": "那第二高呢？" }
+  ],
+  "options": { "temperature": 0.7 }
+}</code></pre>
+<p>成功 <code>200</code>：</p>
+<pre><code>{
+  "reply": "第二高的是雪山，約 3886 公尺。",
+  "model": "gemma4:latest",
+  "usage": { "prompt_tokens": 52, "completion_tokens": 18 },
+  "duration_ms": 2310
+}</code></pre>
+<p>伺服器不會記住對話，要延續對話請自己把歷史訊息放進 <code>messages</code>。</p>
+
+<h3 id="stream">串流（stream: true）</h3>
+<p>回應為 <code>text/event-stream</code>，邊產生邊送：</p>
+<pre><code>data: {"delta":"第二"}
+
+data: {"delta":"高的是雪山"}
+
+event: done
+data: {"model":"gemma4:latest","usage":{"prompt_tokens":52,"completion_tokens":18}}</code></pre>
+<p>發生錯誤時會送 <code>event: error</code>，data 為 <code>{"code":"...","message":"..."}</code>。curl 測試可加 <code>-N</code>：</p>
+<pre><code>curl -N -X POST <span class="b"></span>/api/chat \
+  -H "Content-Type: application/json" -H "Authorization: Bearer &lt;token&gt;" \
+  -d '{"prompt":"寫一首短詩","stream":true}'</code></pre>
+
+<h2 id="me"><span class="m get">GET</span>/api/me</h2>
+<p>需要 token。回傳目前登入的使用者：</p>
+<pre><code>{ "username": "amy", "role": "user" }</code></pre>
+
+<h2 id="models"><span class="m get">GET</span>/api/models</h2>
+<p>需要 token。回傳可用模型：</p>
+<pre><code>{ "default": "gemma4:latest", "models": ["gemma4:latest", "gemma3:4b"] }</code></pre>
+
+<h2 id="health"><span class="m get">GET</span>/api/health</h2>
+<p>不需 token。Ollama 正常回 <code>200</code>，連不到時回 <code>503</code>：</p>
+<pre><code>{ "status": "ok", "ollama": true, "model": "gemma4:latest", "time": "..." }</code></pre>
+
+<h2 id="errors">錯誤格式</h2>
+<p>所有錯誤都是同一種格式：</p>
+<pre><code>{ "error": { "code": "invalid_credentials", "message": "帳號或密碼錯誤" } }</code></pre>
+<table><tr><th>HTTP</th><th>code</th><th>意思</th></tr>
+<tr><td>400</td><td><code>bad_request</code> / <code>invalid_json</code> / <code>bad_model</code></td><td>請求內容有誤</td></tr>
+<tr><td>401</td><td><code>missing_token</code> / <code>invalid_token</code> / <code>token_expired</code> / <code>invalid_credentials</code></td><td>沒登入、token 錯或過期、帳密錯</td></tr>
+<tr><td>400</td><td><code>invalid_username</code> / <code>weak_password</code></td><td>註冊資料不符規則</td></tr>
+<tr><td>403</td><td><code>invalid_invite_code</code> / <code>registration_closed</code></td><td>邀請碼錯或不開放註冊</td></tr>
+<tr><td>409</td><td><code>username_taken</code></td><td>帳號已被使用</td></tr>
+<tr><td>404</td><td><code>not_found</code></td><td>沒有這個端點</td></tr>
+<tr><td>413</td><td><code>too_large</code></td><td>請求超過 1 MB</td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>太頻繁，看 <code>Retry-After</code> 標頭等幾秒</td></tr>
+<tr><td>502</td><td><code>ollama_error</code> / <code>model_not_found</code></td><td>模型端出錯</td></tr>
+<tr><td>503</td><td><code>ollama_unavailable</code></td><td>Ollama 沒在執行</td></tr>
+<tr><td>504</td><td><code>model_timeout</code></td><td>模型超過 3 分鐘沒回應</td></tr></table>
+
+<h2 id="limits">限制</h2>
+<ul>
+<li>登入：每個 IP 每 15 分鐘 10 次；註冊：每個 IP 每小時 5 次</li>
+<li>聊天：每個 IP 每分鐘 20 次</li>
+<li>單則訊息 8000 字元、最多 50 則訊息、請求 1 MB</li>
+<li>模型跑在一台家用電腦上，同時多人使用時會排隊變慢</li>
+</ul>
+<p class="muted">舊路徑 <code>POST /login</code>、<code>POST /chat</code> 仍可使用，行為與 <code>/api/...</code> 相同。</p>
+</main>
+<script>
+const b = location.origin;
+document.getElementById('base').textContent = b;
+document.querySelectorAll('.b').forEach(e => e.textContent = b);
+</script>
+</body>
+</html>
