@@ -172,7 +172,7 @@ data: {"model":"gemma4:latest","usage":{"prompt_tokens":52,"completion_tokens":1
 <li>登入：每個 IP 每 15 分鐘 10 次；註冊：每個 IP 每小時 5 次</li>
 <li>聊天：每個 IP 每分鐘 20 次</li>
 <li>單則訊息 8000 字元、最多 50 則訊息、請求 1 MB</li>
-<li>模型跑在一台家用電腦上，同時多人使用時會排隊變慢</li>
+<li>模型一次處理一個請求，同時多人使用時會排隊變慢</li>
 </ul>
 <p class="muted">舊路徑 <code>POST /login</code>、<code>POST /chat</code> 仍可使用，行為與 <code>/api/...</code> 相同。</p>
 </main>
