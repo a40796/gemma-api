@@ -8,6 +8,6 @@ if (-not (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction Silent
 }
 
 if (-not (Get-Process cloudflared -ErrorAction SilentlyContinue)) {
-  Start-Process -FilePath $cf -ArgumentList 'tunnel', 'run', 'gemma-api' -WindowStyle Hidden `
+  Start-Process -FilePath $cf -ArgumentList 'tunnel', '--protocol', 'http2', 'run', 'gemma-api' -WindowStyle Hidden `
     -RedirectStandardOutput "$dir\tunnel.out.log" -RedirectStandardError "$dir\tunnel.log"
 }
