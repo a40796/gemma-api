@@ -1,6 +1,6 @@
 # Gemma API
 
-把本機 Ollama 上的 Gemma 模型包成有登入驗證的 HTTP API，並透過 Cloudflare Tunnel 公開在 https://ai.kansoapp.org。
+把本機 Ollama 上的 Gemma 模型包成有登入驗證的 HTTP API，並透過 Cloudflare Tunnel 公開在 https://ai.kansoapp.org
 
 - 聊天介面：`/`
 - API 文件：`/docs`（OpenAPI：`/openapi.json`）
