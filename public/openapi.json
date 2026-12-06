@@ -49,12 +49,13 @@
           "messages": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/Message" } },
           "system": { "type": "string" },
           "model": { "type": "string", "example": "gemma4:latest" },
+          "web_search": { "oneOf": [{ "type": "boolean" }, { "type": "string", "enum": ["auto"] }], "default": "auto", "description": "auto：模型自己決定是否上網搜尋；true：一律搜尋；false：不搜尋" },
           "stream": { "type": "boolean", "default": false },
           "options": { "type": "object", "properties": { "temperature": { "type": "number" }, "top_p": { "type": "number" }, "top_k": { "type": "integer" }, "num_predict": { "type": "integer" }, "seed": { "type": "integer" } } }
         } } } } },
         "responses": {
           "200": { "description": "成功（stream=true 時為 text/event-stream）", "content": {
-            "application/json": { "schema": { "type": "object", "properties": { "reply": { "type": "string" }, "model": { "type": "string" }, "usage": { "type": "object", "properties": { "prompt_tokens": { "type": "integer" }, "completion_tokens": { "type": "integer" } } }, "duration_ms": { "type": "integer" } } } },
+            "application/json": { "schema": { "type": "object", "properties": { "reply": { "type": "string" }, "model": { "type": "string" }, "usage": { "type": "object", "properties": { "prompt_tokens": { "type": "integer" }, "completion_tokens": { "type": "integer" } } }, "duration_ms": { "type": "integer" }, "web_search": { "type": "object", "properties": { "used": { "type": "boolean" }, "queries": { "type": "array", "items": { "type": "string" } }, "sources": { "type": "array", "items": { "type": "object", "properties": { "title": { "type": "string" }, "url": { "type": "string" } } } } } } } } },
             "text/event-stream": { "schema": { "type": "string" } } } },
           "400": { "description": "請求錯誤", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "未登入或 token 過期" },

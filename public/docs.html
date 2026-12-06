@@ -104,6 +104,7 @@ print(r.json()['reply'])</code></pre>
 <tr><td><code>messages</code></td><td>array</td><td>多輪對話，每則 <code>{"role":"user|assistant|system","content":"..."}</code>，最多 50 則</td></tr>
 <tr><td><code>system</code></td><td>string</td><td>選填，系統提示（例如「你是一位翻譯」）</td></tr>
 <tr><td><code>model</code></td><td>string</td><td>選填，預設 <code>gemma4:latest</code>，可用值見 <a href="#models">/api/models</a></td></tr>
+<tr><td><code>web_search</code></td><td>"auto" | true | false</td><td>選填，預設 <code>"auto"</code>：模型自己判斷要不要先上網搜尋（只有支援工具呼叫的模型，例如 gemma4）。<code>true</code> 一律先用問題搜尋再回答（任何模型都可用），<code>false</code> 不搜尋。見<a href="#search">網路搜尋</a></td></tr>
 <tr><td><code>stream</code></td><td>boolean</td><td>選填，<code>true</code> 時用 SSE 串流回傳，見<a href="#stream">串流</a></td></tr>
 <tr><td><code>options</code></td><td>object</td><td>選填：<code>temperature</code>、<code>top_p</code>、<code>top_k</code>、<code>num_predict</code>（最多產生幾個 token）、<code>seed</code></td></tr></table>
 
@@ -122,9 +123,25 @@ print(r.json()['reply'])</code></pre>
   "reply": "第二高的是雪山，約 3886 公尺。",
   "model": "gemma4:latest",
   "usage": { "prompt_tokens": 52, "completion_tokens": 18 },
-  "duration_ms": 2310
+  "duration_ms": 2310,
+  "web_search": { "used": false, "queries": [], "sources": [] }
 }</code></pre>
 <p>伺服器不會記住對話，要延續對話請自己把歷史訊息放進 <code>messages</code>。</p>
+
+<h3 id="search">網路搜尋</h3>
+<p>模型的知識停在訓練資料的截止日，問到時事或「現任」的人會答錯。所以伺服器每次都會告訴模型現在的日期時間；遇到需要最新資訊的問題時，模型會先上網搜尋，再根據搜尋結果回答，並用 [1]、[2] 標註來源。</p>
+<pre><code>{ "prompt": "現在的台灣總統是誰？" }
+
+→ {
+  "reply": "現任中華民國總統是賴清德，於 2024 年 5 月 20 日就任 [1]。",
+  "web_search": {
+    "used": true,
+    "queries": ["台灣總統"],
+    "sources": [{ "title": "中華民國總統", "url": "https://zh.wikipedia.org/wiki/..." }]
+  },
+  ...
+}</code></pre>
+<p>搜尋來源：伺服器有設定 Tavily API key 時用 Tavily 搜尋整個網路（適合新聞、價格等）；沒有設定時用維基百科（適合人物、職位、知識類問題）。有搜尋的回答通常會多花 5 到 20 秒。</p>
 
 <h3 id="stream">串流（stream: true）</h3>
 <p>回應為 <code>text/event-stream</code>，邊產生邊送：</p>
@@ -133,7 +150,8 @@ print(r.json()['reply'])</code></pre>
 data: {"delta":"高的是雪山"}
 
 event: done
-data: {"model":"gemma4:latest","usage":{"prompt_tokens":52,"completion_tokens":18}}</code></pre>
+data: {"model":"gemma4:latest","usage":{"prompt_tokens":52,"completion_tokens":18},"web_search":{"used":false,"queries":[],"sources":[]}}</code></pre>
+<p>模型決定搜尋時，會先送出 <code>event: search</code>，data 為 <code>{"query":"搜尋關鍵字"}</code>，可以用來顯示「正在搜尋…」。</p>
 <p>發生錯誤時會送 <code>event: error</code>，data 為 <code>{"code":"...","message":"..."}</code>。curl 測試可加 <code>-N</code>：</p>
 <pre><code>curl -N -X POST <span class="b"></span>/api/chat \
   -H "Content-Type: application/json" -H "Authorization: Bearer &lt;token&gt;" \

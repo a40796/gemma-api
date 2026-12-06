@@ -23,6 +23,8 @@
   .msg { padding:10px 14px; border-radius:12px; max-width:85%; white-space:pre-wrap; word-wrap:break-word; line-height:1.5; }
   .me { align-self:flex-end; background:var(--me); color:var(--meText); }
   .bot { align-self:flex-start; background:var(--bot); }
+  .sources { margin-top:8px; padding-top:6px; border-top:1px solid var(--border); font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 10px; }
+  .sources a { color:var(--accent); text-decoration:none; }
   .err { align-self:center; color:#dc2626; font-size:14px; }
   form.send { display:flex; gap:8px; align-items:flex-end; }
   form.send textarea { resize:vertical; min-height:48px; max-height:200px; }
@@ -73,6 +75,16 @@ function show(loggedIn) {
 }
 function logout() { token = null; try { sessionStorage.removeItem('token'); sessionStorage.removeItem('who'); } catch {} $('who').textContent = ''; history = []; $('log').innerHTML = ''; show(false); }
 function add(cls, text) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('log').appendChild(d); d.scrollIntoView({ block: 'end' }); return d; }
+
+function addSources(el, sources) {
+  const box = document.createElement('div'); box.className = 'sources';
+  box.append('來源：');
+  sources.forEach((s, i) => {
+    const a = document.createElement('a'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.textContent = `[${i + 1}] ${s.title}`; box.append(a);
+  });
+  el.appendChild(box);
+}
 
 async function loadModels() {
   const r = await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } });
@@ -142,6 +154,8 @@ $('send').onsubmit = async e => {
         const data = (block.match(/^data: (.*)$/m) || [])[1]; if (!data) continue;
         const j = JSON.parse(data);
         if (ev === 'error') throw new Error(j.message);
+        if (ev === 'search') { if (!reply) bot.textContent = '🔍 正在搜尋：' + j.query + ' …'; continue; }
+        if (ev === 'done' && j.web_search && j.web_search.sources.length) addSources(bot, j.web_search.sources);
         if (j.delta) { reply += j.delta; bot.textContent = reply; bot.scrollIntoView({ block: 'end' }); }
       }
     }

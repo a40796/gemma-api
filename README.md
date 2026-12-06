@@ -29,6 +29,9 @@ npm start
 | `ALLOWED_MODELS` | 允許呼叫的模型，逗號分隔 |
 | `OLLAMA_URL` | 預設 `http://127.0.0.1:11434` |
 | `JWT_EXPIRES_IN` | token 有效時間，預設 `1h` |
+| `WEB_SEARCH` | 設成 `off` 可關閉網路搜尋，預設開啟 |
+| `TAVILY_API_KEY` | 選填，[Tavily](https://app.tavily.com) 搜尋 API key（免費方案每月 1000 次）。沒設定時改用維基百科 |
+| `TZ_NAME` | 告訴模型「現在時間」用的時區，預設 `Asia/Taipei` |
 | `CORS_ORIGIN` | 選填，允許跨網域呼叫的網站，如 `https://kansoapp.org` |
 
 伺服器只聽 `127.0.0.1`，外部流量只能從 Cloudflare Tunnel 進來；Ollama 的 11434 埠不對外。

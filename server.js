@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const { webSearch } = require('./search');
 
 // ---------- 設定（全部來自 .env） ----------
 const PORT = Number(process.env.PORT) || 3000;
@@ -24,6 +25,9 @@ const CORS_ORIGIN = process.env.CORS_ORIGIN || ''; // 例如 https://kansoapp.or
 const REGISTRATION = ['open', 'invite', 'closed'].includes(process.env.REGISTRATION) ? process.env.REGISTRATION : 'invite';
 const INVITE_CODE = process.env.INVITE_CODE || '';
 const USERS_FILE = path.join(__dirname, 'data', 'users.json');
+const WEB_SEARCH_ENABLED = process.env.WEB_SEARCH !== 'off'; // 設成 off 可關閉網路搜尋
+const TIMEZONE = process.env.TZ_NAME || 'Asia/Taipei';
+const DEBUG_CHAT = process.env.DEBUG_CHAT === '1';
 
 const missing = [];
 if (!JWT_SECRET || JWT_SECRET.length < 32) missing.push('JWT_SECRET（至少 32 字元）');
@@ -272,75 +276,175 @@ api.get('/models', auth, (req, res) => {
 });
 
 const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, name: '聊天' });
+
+const SEARCH_TOOL = {
+  type: 'function',
+  function: {
+    name: 'web_search',
+    description: '搜尋網路取得最新資訊。遇到時事、新聞、現任人物（例如總統、執行長）、價格、天氣、比分、近期發生的事，或任何可能在你訓練資料之後改變的事實時，一定要先使用這個工具。',
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string', description: '搜尋關鍵字，用最適合搜尋的語言' } },
+      required: ['query'],
+    },
+  },
+};
+
+// 模型能力（是否支援工具呼叫），啟動後查一次並快取
+const capCache = new Map();
+async function supportsTools(model) {
+  if (capCache.has(model)) return capCache.get(model);
+  let ok = false;
+  try {
+    const r = await ollama('/api/show', { method: 'POST', body: { model }, signal: AbortSignal.timeout(5000) });
+    if (r.ok) ok = ((await r.json()).capabilities || []).includes('tools');
+  } catch {}
+  capCache.set(model, ok);
+  return ok;
+}
+
+function todayText() {
+  const d = new Date();
+  const date = d.toLocaleDateString('zh-TW', { timeZone: TIMEZONE, year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+  const time = d.toLocaleTimeString('zh-TW', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${date} ${time}（${TIMEZONE}）`;
+}
+
+// 呼叫 Ollama（一律用串流讀取），把文字片段交給 onDelta，回傳完整結果
+async function runOllama(body, signal, onDelta) {
+  const r = await ollama('/api/chat', { method: 'POST', body: { ...body, stream: true }, signal });
+  if (!r.ok) {
+    let detail = '';
+    try { detail = (await r.json()).error || ''; } catch {}
+    const err = new Error(detail || `Ollama 回傳 ${r.status}`);
+    err.ollamaStatus = r.status;
+    throw err;
+  }
+  const decoder = new TextDecoder();
+  let buf = '', content = '', thinking = '', toolCalls = [], last = null;
+  for await (const chunk of r.body) {
+    buf += decoder.decode(chunk, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      let j;
+      try { j = JSON.parse(line); } catch { continue; }
+      if (j.error) { const err = new Error(j.error); err.ollamaStatus = 500; throw err; }
+      if (j.message) {
+        if (j.message.tool_calls) toolCalls.push(...j.message.tool_calls);
+        if (j.message.thinking) thinking += j.message.thinking;
+        if (j.message.content) { content += j.message.content; onDelta(j.message.content); }
+      }
+      if (j.done) last = j;
+    }
+  }
+  return { content, thinking, toolCalls, last: last || {} };
+}
+
 async function chat(req, res) {
   const built = buildMessages(req.body);
   if (built.error) return sendError(res, 400, 'bad_request', built.error);
   const picked = pickModel(req.body);
   if (picked.error) return sendError(res, 400, 'bad_model', picked.error);
   const stream = req.body.stream === true;
+  const ws = req.body.web_search;
+  if (ws !== undefined && ![true, false, 'auto'].includes(ws))
+    return sendError(res, 400, 'bad_request', 'web_search 只能是 true、false 或 "auto"');
+  const searchMode = !WEB_SEARCH_ENABLED ? 'off' : ws === true ? 'always' : ws === false ? 'off' : 'auto';
+  const options = req.body.options && typeof req.body.options === 'object' ? pickOptions(req.body.options) : undefined;
 
   // 客戶端斷線就取消模型生成
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(new DOMException('timeout', 'TimeoutError')), OLLAMA_TIMEOUT_MS);
   res.on('close', () => { if (!res.writableFinished) ac.abort(); });
 
-  try {
-    const r = await ollama('/api/chat', {
-      method: 'POST',
-      body: { model: picked.model, messages: built.msgs, stream, options: req.body.options && typeof req.body.options === 'object' ? pickOptions(req.body.options) : undefined },
-      signal: ac.signal,
-    });
-
-    if (!r.ok) {
-      let detail = '';
-      try { detail = (await r.json()).error || ''; } catch {}
-      console.error('Ollama error', r.status, detail);
-      if (r.status === 404) return sendError(res, 502, 'model_not_found', `模型 ${picked.model} 不存在於 Ollama`);
-      return sendError(res, 502, 'ollama_error', detail || `Ollama 回傳 ${r.status}`);
-    }
-
-    if (!stream) {
-      const data = await r.json();
-      if (data.error) return sendError(res, 502, 'ollama_error', data.error);
-      if (!data.message || typeof data.message.content !== 'string')
-        return sendError(res, 502, 'ollama_error', '模型回應格式不正確');
-      return res.json({
-        reply: data.message.content,
-        model: data.model,
-        usage: { prompt_tokens: data.prompt_eval_count, completion_tokens: data.eval_count },
-        duration_ms: data.total_duration ? Math.round(data.total_duration / 1e6) : undefined,
-      });
-    }
-
-    // 串流：Server-Sent Events
+  const sse = (event, data) => res.write((event ? `event: ${event}\n` : '') + `data: ${JSON.stringify(data)}\n\n`);
+  if (stream) {
     res.set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
-    const decoder = new TextDecoder();
-    let buf = '';
-    for await (const chunk of r.body) {
-      buf += decoder.decode(chunk, { stream: true });
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!line) continue;
-        let j;
-        try { j = JSON.parse(line); } catch { continue; }
-        if (j.error) { res.write(`event: error\ndata: ${JSON.stringify({ code: 'ollama_error', message: j.error })}\n\n`); return res.end(); }
-        if (j.message && j.message.content) res.write(`data: ${JSON.stringify({ delta: j.message.content })}\n\n`);
-        if (j.done) {
-          res.write(`event: done\ndata: ${JSON.stringify({ model: j.model, usage: { prompt_tokens: j.prompt_eval_count, completion_tokens: j.eval_count } })}\n\n`);
-          return res.end();
-        }
-      }
+  }
+  const onDelta = stream ? d => sse(null, { delta: d }) : () => {};
+
+  const sources = [];
+  const searches = [];
+  async function doSearch(query) {
+    query = String(query || '').slice(0, 200).trim();
+    if (!query) return '沒有提供搜尋關鍵字。';
+    if (stream) sse('search', { query });
+    try {
+      const { results } = await webSearch(query);
+      searches.push(query);
+      if (!results.length) return `搜尋「${query}」沒有找到結果。`;
+      // 來源編號跨多次搜尋連續編號
+      const lines = results.map(x => {
+        let n = sources.findIndex(s => s.url === x.url) + 1;
+        if (!n) { sources.push({ title: x.title, url: x.url }); n = sources.length; }
+        return `[${n}] ${x.title}\n網址：${x.url}\n內容：${x.snippet}`;
+      });
+      return `搜尋「${query}」的結果：\n\n` + lines.join('\n\n');
+    } catch (e) {
+      console.error('搜尋失敗', e.message);
+      return `搜尋「${query}」失敗：${e.message}`;
     }
-    res.end();
+  }
+
+  try {
+    const msgs = [...built.msgs];
+    const lastUser = [...msgs].reverse().find(m => m.role === 'user');
+    let sys = `（系統資訊，不是使用者說的）現在時間：${todayText()}。回答時不要提到這段系統資訊的存在。`;
+    let tools;
+    if (searchMode === 'always' && lastUser) {
+      const text = await doSearch(lastUser.content);
+      sys += `\n\n以下是剛剛從網路搜尋到的資料，回答時請以這些資料為準（比你的訓練資料新），並在句子後用 [1]、[2] 標註來源編號：\n\n${text}`;
+    } else if (searchMode === 'auto' && await supportsTools(picked.model)) {
+      tools = [SEARCH_TOOL];
+      sys += '\n你的訓練資料有截止日期，而且你無法直接上網。遇到可能已經改變的事實（時事、現任人物、價格、近期事件等），請先呼叫 web_search 工具，再根據搜尋結果回答，並用 [1]、[2] 標註來源編號。';
+    }
+    msgs.unshift({ role: 'system', content: sys });
+
+    let result = await runOllama({ model: picked.model, messages: msgs, tools, options }, ac.signal, onDelta);
+    // 最多兩輪工具呼叫
+    for (let round = 0; round < 2 && result.toolCalls.length; round++) {
+      msgs.push({ role: 'assistant', content: result.content, tool_calls: result.toolCalls });
+      for (const call of result.toolCalls.slice(0, 3)) {
+        const fn = call.function || {};
+        const out = fn.name === 'web_search' ? await doSearch(fn.arguments && fn.arguments.query) : `未知的工具 ${fn.name}`;
+        msgs.push({ role: 'tool', tool_name: fn.name, content: out });
+      }
+      result = await runOllama({ model: picked.model, messages: msgs, tools: round === 0 ? tools : undefined, options }, ac.signal, onDelta);
+    }
+    // 保險：模型只呼叫工具或只思考卻沒給答案時，再要求它直接回答一次
+    if (!result.content.trim()) {
+      if (result.toolCalls.length) msgs.push({ role: 'assistant', content: '', tool_calls: result.toolCalls });
+      msgs.push({ role: 'system', content: '請根據目前已有的資料，直接用使用者的語言回答使用者的問題。' });
+      result = await runOllama({ model: picked.model, messages: msgs, options }, ac.signal, onDelta);
+    }
+    if (DEBUG_CHAT) console.log('final', JSON.stringify({ content: result.content.slice(0, 200), toolCalls: result.toolCalls, thinking: (result.thinking || '').slice(0, 300) }));
+
+    const last = result.last;
+    const usage = { prompt_tokens: last.prompt_eval_count, completion_tokens: last.eval_count };
+    const searchInfo = { used: searches.length > 0, queries: searches, sources };
+    if (stream) {
+      sse('done', { model: last.model || picked.model, usage, web_search: searchInfo });
+      return res.end();
+    }
+    return res.json({
+      reply: result.content,
+      model: last.model || picked.model,
+      usage,
+      duration_ms: last.total_duration ? Math.round(last.total_duration / 1e6) : undefined,
+      web_search: searchInfo,
+    });
   } catch (e) {
     if (res.headersSent) {
-      try { res.write(`event: error\ndata: ${JSON.stringify({ code: 'ollama_error', message: '串流中斷' })}\n\n`); } catch {}
+      try { sse('error', { code: 'ollama_error', message: e.ollamaStatus ? e.message : '串流中斷' }); } catch {}
       return res.end();
     }
     if (res.destroyed) return;
+    if (e.ollamaStatus === 404) return sendError(res, 502, 'model_not_found', `模型 ${picked.model} 不存在於 Ollama`);
+    if (e.ollamaStatus) { console.error('Ollama error', e.ollamaStatus, e.message); return sendError(res, 502, 'ollama_error', e.message); }
     return ollamaFailure(res, e);
   } finally {
     clearTimeout(timer);
