@@ -1,11 +1,16 @@
 # 言の葉 · kotonoha
 
-用 Gemma 的 AI 聊天服務與 API。
+用 Gemma 的 AI 聊天服務與 API，需要時會自動上網查資料再回答。
 
-把本機 Ollama 上的 Gemma 模型包成有登入驗證的 HTTP API
+🔗 **[Live demo](https://ai.kansoapp.org)** · [API 文件](https://ai.kansoapp.org/docs) · [OpenAPI](https://ai.kansoapp.org/openapi.json)
 
-- 聊天介面：`/`
+> 註冊需要邀請碼。
+
+把 Ollama 上的 Gemma 模型包成有登入驗證的 HTTP API：
+
+- 聊天介面：`/`（和紙風格、Markdown、來源引用、串流回答）
 - API 文件：`/docs`（OpenAPI：`/openapi.json`）
+- 網路搜尋：模型自己判斷何時要查（Tavily 或維基百科）
 
 ## 安裝與啟動
 
