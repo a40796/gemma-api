@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gemma API 文件</title>
+<title>言の葉 API 文件</title>
 <style>
   :root { --bg:#fff; --text:#1d2330; --muted:#6b7280; --accent:#2563eb; --border:#e5e7eb; --code:#f3f4f6; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --text:#e6e8ee; --muted:#9aa3b2; --accent:#60a5fa; --border:#2a2f3a; --code:#1b1f27; } }
@@ -25,7 +25,7 @@
 </head>
 <body>
 <main>
-<h1>Gemma API 文件</h1>
+<h1>言の葉 kotonoha · API 文件</h1>
 <p class="muted">透過 HTTP 呼叫在本機 Ollama 上執行的 Gemma 模型。Base URL：<code id="base"></code> · <a href="/openapi.json">OpenAPI JSON</a> · <a href="/">聊天介面</a></p>
 
 <nav>目錄：<a href="#quick">快速開始</a> · <a href="#auth">驗證</a> · <a href="#register">註冊</a> · <a href="#login">登入</a> · <a href="#me">目前使用者</a> · <a href="#chat">聊天</a> · <a href="#stream">串流</a> · <a href="#models">模型列表</a> · <a href="#health">健康檢查</a> · <a href="#errors">錯誤格式</a> · <a href="#limits">限制</a></nav>
@@ -105,6 +105,7 @@ print(r.json()['reply'])</code></pre>
 <tr><td><code>system</code></td><td>string</td><td>選填，系統提示（例如「你是一位翻譯」）</td></tr>
 <tr><td><code>model</code></td><td>string</td><td>選填，預設 <code>gemma4:latest</code>，可用值見 <a href="#models">/api/models</a></td></tr>
 <tr><td><code>web_search</code></td><td>"auto" | true | false</td><td>選填，預設 <code>"auto"</code>：模型自己判斷要不要先上網搜尋（只有支援工具呼叫的模型，例如 gemma4）。<code>true</code> 一律先用問題搜尋再回答（任何模型都可用），<code>false</code> 不搜尋。見<a href="#search">網路搜尋</a></td></tr>
+<tr><td><code>think</code></td><td>boolean</td><td>選填，預設 <code>false</code>。<code>true</code> 會讓支援思考模式的模型（gemma4）先推理再回答，比較準但慢很多</td></tr>
 <tr><td><code>stream</code></td><td>boolean</td><td>選填，<code>true</code> 時用 SSE 串流回傳，見<a href="#stream">串流</a></td></tr>
 <tr><td><code>options</code></td><td>object</td><td>選填：<code>temperature</code>、<code>top_p</code>、<code>top_k</code>、<code>num_predict</code>（最多產生幾個 token）、<code>seed</code></td></tr></table>
 

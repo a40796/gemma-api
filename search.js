@@ -12,7 +12,7 @@ async function tavily(query, max) {
   });
   if (!r.ok) throw new Error(`Tavily 回傳 ${r.status}`);
   const j = await r.json();
-  return (j.results || []).map(x => ({ title: x.title, url: x.url, snippet: String(x.content || '').slice(0, 1500) }));
+  return (j.results || []).map(x => ({ title: x.title, url: x.url, snippet: String(x.content || '').slice(0, 800) }));
 }
 
 async function wikipedia(query, max) {
@@ -20,7 +20,7 @@ async function wikipedia(query, max) {
   const params = new URLSearchParams({
     action: 'query', format: 'json', utf8: '1', formatversion: '2',
     generator: 'search', gsrsearch: query, gsrlimit: String(Math.min(max, 3)),
-    prop: 'extracts|info', exintro: '1', explaintext: '1', exchars: '1500', inprop: 'url',
+    prop: 'extracts|info', exintro: '1', explaintext: '1', exchars: '800', inprop: 'url',
   });
   if (lang === 'zh') params.set('variant', 'zh-tw');
   const r = await fetch(`https://${lang}.wikipedia.org/w/api.php?${params}`, {

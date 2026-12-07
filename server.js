@@ -28,6 +28,9 @@ const USERS_FILE = path.join(__dirname, 'data', 'users.json');
 const WEB_SEARCH_ENABLED = process.env.WEB_SEARCH !== 'off'; // 設成 off 可關閉網路搜尋
 const TIMEZONE = process.env.TZ_NAME || 'Asia/Taipei';
 const DEBUG_CHAT = process.env.DEBUG_CHAT === '1';
+const ASSISTANT_NAME = process.env.ASSISTANT_NAME || '言の葉 Kotonoha';
+// 模型留在記憶體多久（-1 代表一直留著，避免每次重新載入要等十幾秒）
+const KEEP_ALIVE = /^-?d+$/.test(process.env.OLLAMA_KEEP_ALIVE || '') ? Number(process.env.OLLAMA_KEEP_ALIVE) : (process.env.OLLAMA_KEEP_ALIVE || -1);
 
 const missing = [];
 if (!JWT_SECRET || JWT_SECRET.length < 32) missing.push('JWT_SECRET（至少 32 字元）');
@@ -292,16 +295,18 @@ const SEARCH_TOOL = {
 
 // 模型能力（是否支援工具呼叫），啟動後查一次並快取
 const capCache = new Map();
-async function supportsTools(model) {
+async function capabilities(model) {
   if (capCache.has(model)) return capCache.get(model);
-  let ok = false;
+  let caps = [];
   try {
     const r = await ollama('/api/show', { method: 'POST', body: { model }, signal: AbortSignal.timeout(5000) });
-    if (r.ok) ok = ((await r.json()).capabilities || []).includes('tools');
+    if (r.ok) { caps = (await r.json()).capabilities || []; capCache.set(model, caps); }
   } catch {}
-  capCache.set(model, ok);
-  return ok;
+  return caps;
 }
+
+// 不支援工具呼叫的模型，用關鍵字判斷要不要先搜尋
+const NEEDS_SEARCH_RE = /現任|目前|現在|最新|最近|今年|今天|昨天|明天|本週|這週|新聞|時事|總統|首相|總理|市長|部長|執行長|CEO|股價|匯率|價格|多少錢|天氣|比分|賽果|選舉|發生了什麼|current|latest|today|news|president|price|weather|score/i;
 
 function todayText() {
   const d = new Date();
@@ -393,18 +398,23 @@ async function chat(req, res) {
   try {
     const msgs = [...built.msgs];
     const lastUser = [...msgs].reverse().find(m => m.role === 'user');
-    let sys = `（系統資訊，不是使用者說的）現在時間：${todayText()}。回答時不要提到這段系統資訊的存在。`;
+    const caps = await capabilities(picked.model);
+    let sys = `（系統資訊，不是使用者說的）你是「${ASSISTANT_NAME}」，一個親切、簡潔的 AI 助理。現在時間：${todayText()}。使用者大多在台灣，問題沒有指明國家或地區時，預設指台灣。除非使用者用其他語言，否則用繁體中文回答。回答時不要提到這段系統資訊的存在。`;
     let tools;
-    if (searchMode === 'always' && lastUser) {
+    const keywordSearch = searchMode === 'auto' && !caps.includes('tools') && lastUser && NEEDS_SEARCH_RE.test(lastUser.content);
+    if ((searchMode === 'always' || keywordSearch) && lastUser) {
       const text = await doSearch(lastUser.content);
       sys += `\n\n以下是剛剛從網路搜尋到的資料，回答時請以這些資料為準（比你的訓練資料新），並在句子後用 [1]、[2] 標註來源編號：\n\n${text}`;
-    } else if (searchMode === 'auto' && await supportsTools(picked.model)) {
+    } else if (searchMode === 'auto' && caps.includes('tools')) {
       tools = [SEARCH_TOOL];
       sys += '\n你的訓練資料有截止日期，而且你無法直接上網。遇到可能已經改變的事實（時事、現任人物、價格、近期事件等），請先呼叫 web_search 工具，再根據搜尋結果回答，並用 [1]、[2] 標註來源編號。';
     }
     msgs.unshift({ role: 'system', content: sys });
+    // 思考模式很慢：預設關閉（可用 think: true 開啟）
+    const extra = { keep_alive: KEEP_ALIVE };
+    if (caps.includes('thinking')) extra.think = req.body.think === true;
 
-    let result = await runOllama({ model: picked.model, messages: msgs, tools, options }, ac.signal, onDelta);
+    let result = await runOllama({ model: picked.model, messages: msgs, tools, options, ...extra }, ac.signal, onDelta);
     // 最多兩輪工具呼叫
     for (let round = 0; round < 2 && result.toolCalls.length; round++) {
       msgs.push({ role: 'assistant', content: result.content, tool_calls: result.toolCalls });
@@ -413,13 +423,13 @@ async function chat(req, res) {
         const out = fn.name === 'web_search' ? await doSearch(fn.arguments && fn.arguments.query) : `未知的工具 ${fn.name}`;
         msgs.push({ role: 'tool', tool_name: fn.name, content: out });
       }
-      result = await runOllama({ model: picked.model, messages: msgs, tools: round === 0 ? tools : undefined, options }, ac.signal, onDelta);
+      result = await runOllama({ model: picked.model, messages: msgs, tools: round === 0 ? tools : undefined, options, ...extra }, ac.signal, onDelta);
     }
     // 保險：模型只呼叫工具或只思考卻沒給答案時，再要求它直接回答一次
     if (!result.content.trim()) {
       if (result.toolCalls.length) msgs.push({ role: 'assistant', content: '', tool_calls: result.toolCalls });
       msgs.push({ role: 'system', content: '請根據目前已有的資料，直接用使用者的語言回答使用者的問題。' });
-      result = await runOllama({ model: picked.model, messages: msgs, options }, ac.signal, onDelta);
+      result = await runOllama({ model: picked.model, messages: msgs, options, ...extra }, ac.signal, onDelta);
     }
     if (DEBUG_CHAT) console.log('final', JSON.stringify({ content: result.content.slice(0, 200), toolCalls: result.toolCalls, thinking: (result.thinking || '').slice(0, 300) }));
 
@@ -480,6 +490,10 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, HOST, () => {
+  // 預先載入預設模型，第一個問題就不用等
+  ollama('/api/chat', { method: 'POST', body: { model: DEFAULT_MODEL, messages: [], keep_alive: KEEP_ALIVE }, signal: AbortSignal.timeout(120000) })
+    .then(r => console.log(r.ok ? `   已預先載入 ${DEFAULT_MODEL}` : `   預先載入失敗 ${r.status}`))
+    .catch(e => console.log('   預先載入失敗', e.message));
   console.log(`✅ Gemma API 已啟動：http://localhost:${PORT}`);
   console.log(`   文件：http://localhost:${PORT}/docs  模型：${DEFAULT_MODEL}  Ollama：${OLLAMA_URL}`);
 });

@@ -2,148 +2,375 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gemma 聊天</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>言の葉 · kotonoha</title>
+<meta name="description" content="言の葉 kotonoha — 會上網查資料的 AI 聊天">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 26C6 14 14 6 27 5c0 13-8 21-21 21z' fill='%236b8f5e'/%3E%3Cpath d='M7 25L20 12' stroke='%23f7f3ea' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --muted:#6b7280; --accent:#2563eb; --border:#e5e7eb; --me:#2563eb; --meText:#fff; --bot:#eef1f5; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --text:#e6e8ee; --muted:#9aa3b2; --accent:#60a5fa; --border:#2a2f3a; --me:#2563eb; --meText:#fff; --bot:#222733; } }
+  :root {
+    --paper:#f7f3ea; --paper-2:#efe9dc; --card:#fffdf8; --ink:#2b2622; --ink-2:#6f665c; --ink-3:#a39887;
+    --line:#e3dacb; --shu:#c8553d; --shu-soft:#f6e3dc; --matcha:#6b8f5e; --matcha-soft:#e5ecdf;
+    --shadow:0 1px 2px rgba(60,45,30,.06), 0 8px 24px rgba(60,45,30,.06);
+    --code:#f1ebdf;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper:#1b1916; --paper-2:#23201c; --card:#262320; --ink:#ece6da; --ink-2:#b3a998; --ink-3:#7c7366;
+      --line:#38332d; --shu:#e07a5f; --shu-soft:#3a2722; --matcha:#8fb07f; --matcha-soft:#26301f;
+      --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25); --code:#2e2a25;
+    }
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--border); background:var(--card); }
-  header h1 { font-size:18px; margin:0; }
-  header a, header button { color:var(--accent); background:none; border:none; font-size:14px; cursor:pointer; text-decoration:none; margin-left:12px; }
-  main { max-width:820px; margin:0 auto; padding:16px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; }
-  #login { max-width:360px; margin:60px auto; }
-  input, textarea, select { width:100%; padding:10px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
-  label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
-  .btn { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:10px 16px; font:inherit; cursor:pointer; }
-  .btn:disabled { opacity:.5; cursor:default; }
-  #log { min-height:50vh; display:flex; flex-direction:column; gap:10px; margin-bottom:12px; }
-  .msg { padding:10px 14px; border-radius:12px; max-width:85%; white-space:pre-wrap; word-wrap:break-word; line-height:1.5; }
-  .me { align-self:flex-end; background:var(--me); color:var(--meText); }
-  .bot { align-self:flex-start; background:var(--bot); }
-  .sources { margin-top:8px; padding-top:6px; border-top:1px solid var(--border); font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 10px; }
-  .sources a { color:var(--accent); text-decoration:none; }
-  .err { align-self:center; color:#dc2626; font-size:14px; }
-  form.send { display:flex; gap:8px; align-items:flex-end; }
-  form.send textarea { resize:vertical; min-height:48px; max-height:200px; }
-  .row { display:flex; gap:8px; align-items:center; margin-bottom:12px; font-size:13px; color:var(--muted); }
-  .row select { width:auto; padding:6px; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:"Noto Sans TC", system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif;
+    font-size:15.5px; line-height:1.75; -webkit-font-smoothing:antialiased;
+    background-image: radial-gradient(rgba(120,100,70,.05) 1px, transparent 1px); background-size: 18px 18px;
+  }
+  button { font:inherit; color:inherit; }
+  a { color:var(--shu); }
   .hidden { display:none !important; }
+  .mincho { font-family:"Zen Old Mincho", "Noto Serif TC", serif; }
+
+  /* ---------- top bar ---------- */
+  header {
+    position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:10px;
+    padding:10px 16px; background:color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter:blur(8px); border-bottom:1px solid var(--line);
+  }
+  .brand { display:flex; align-items:center; gap:8px; text-decoration:none; color:var(--ink); }
+  .brand svg { width:26px; height:26px; }
+  .brand b { font-size:20px; letter-spacing:.06em; font-weight:700; }
+  .brand small { color:var(--ink-3); font-size:12px; letter-spacing:.12em; margin-top:4px; }
+  .spacer { flex:1; }
+  .tool { display:flex; align-items:center; gap:6px; }
+  .pill {
+    border:1px solid var(--line); background:var(--card); border-radius:999px; padding:5px 12px;
+    font-size:13px; color:var(--ink-2); cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;
+  }
+  .pill:hover { border-color:var(--ink-3); color:var(--ink); }
+  .pill.on { background:var(--matcha-soft); border-color:var(--matcha); color:var(--matcha); }
+  select.pill { appearance:none; padding-right:26px; background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),linear-gradient(135deg,var(--ink-3) 50%,transparent 50%); background-position:calc(100% - 14px) 52%, calc(100% - 9px) 52%; background-size:5px 5px; background-repeat:no-repeat; }
+  .iconbtn { border:none; background:none; cursor:pointer; padding:6px; border-radius:8px; color:var(--ink-2); display:inline-flex; }
+  .iconbtn:hover { background:var(--paper-2); color:var(--ink); }
+  .iconbtn svg { width:20px; height:20px; }
+
+  /* ---------- login ---------- */
+  #auth { min-height:calc(100vh - 60px); display:grid; place-items:center; padding:24px 16px; }
+  .authcard { width:100%; max-width:380px; background:var(--card); border:1px solid var(--line); border-radius:20px; padding:32px 28px 24px; box-shadow:var(--shadow); }
+  .authcard .logo { text-align:center; margin-bottom:22px; }
+  .authcard .logo svg { width:44px; height:44px; }
+  .authcard .logo h1 { margin:6px 0 0; font-size:28px; letter-spacing:.1em; }
+  .authcard .logo p { margin:2px 0 0; color:var(--ink-3); font-size:13px; letter-spacing:.2em; }
+  .tabs { display:flex; background:var(--paper-2); border-radius:12px; padding:4px; margin-bottom:18px; }
+  .tabs button { flex:1; border:none; background:none; padding:7px; border-radius:9px; cursor:pointer; color:var(--ink-2); font-size:14px; }
+  .tabs button.active { background:var(--card); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.08); font-weight:500; }
+  label { display:block; font-size:13px; color:var(--ink-2); margin:12px 0 5px; }
+  input {
+    width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--paper);
+    color:var(--ink); font:inherit; outline:none; transition:border-color .15s, box-shadow .15s;
+  }
+  input:focus { border-color:var(--shu); box-shadow:0 0 0 3px var(--shu-soft); }
+  .hint { font-size:12px; color:var(--ink-3); margin:8px 0 0; }
+  .error { color:var(--shu); font-size:13.5px; min-height:20px; margin:12px 0 0; }
+  .primary {
+    width:100%; margin-top:10px; padding:11px; border:none; border-radius:12px; background:var(--ink); color:var(--paper);
+    font-weight:500; letter-spacing:.08em; cursor:pointer; transition:opacity .15s;
+  }
+  .primary:hover { opacity:.88; } .primary:disabled { opacity:.5; cursor:default; }
+
+  /* ---------- chat ---------- */
+  #chat { display:flex; flex-direction:column; min-height:calc(100vh - 57px); }
+  #log { flex:1; width:100%; max-width:780px; margin:0 auto; padding:24px 16px 180px; }
+  .welcome { text-align:center; padding:9vh 0 24px; animation:fade .5s ease; }
+  .welcome svg { width:52px; height:52px; }
+  .welcome h2 { font-size:30px; margin:10px 0 4px; letter-spacing:.08em; font-weight:500; }
+  .welcome p { color:var(--ink-2); margin:0 0 26px; }
+  .chips { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; text-align:left; }
+  .chip { border:1px solid var(--line); background:var(--card); border-radius:14px; padding:12px 14px; cursor:pointer; transition:transform .15s, border-color .15s; font-size:14px; }
+  .chip:hover { border-color:var(--shu); transform:translateY(-1px); }
+  .chip span { display:block; color:var(--ink-3); font-size:12px; margin-bottom:2px; }
+
+  .row { display:flex; gap:12px; margin:22px 0; animation:rise .25s ease; }
+  .row.me { justify-content:flex-end; }
+  .avatar { flex:none; width:32px; height:32px; border-radius:50%; background:var(--matcha-soft); display:grid; place-items:center; margin-top:2px; }
+  .avatar svg { width:18px; height:18px; }
+  .bubble { max-width:min(640px, 85%); }
+  .me .bubble { background:var(--shu-soft); color:var(--ink); padding:10px 16px; border-radius:18px 18px 4px 18px; white-space:pre-wrap; word-break:break-word; }
+  .bot .bubble { flex:1; min-width:0; max-width:100%; padding-top:3px; }
+  .md p { margin:0 0 .7em; } .md p:last-child { margin-bottom:0; }
+  .md ul, .md ol { margin:.2em 0 .8em; padding-left:1.4em; }
+  .md li { margin:.15em 0; }
+  .md h3, .md h4 { margin:1em 0 .4em; font-size:1.05em; }
+  .md code { background:var(--code); padding:1px 6px; border-radius:5px; font-size:.9em; font-family:ui-monospace, Consolas, monospace; }
+  .md pre { background:var(--code); padding:12px 14px; border-radius:10px; overflow-x:auto; font-size:13.5px; line-height:1.55; }
+  .md pre code { background:none; padding:0; }
+  .md blockquote { margin:.5em 0; padding-left:12px; border-left:3px solid var(--line); color:var(--ink-2); }
+  .md strong { font-weight:700; }
+  .md hr { border:none; border-top:1px solid var(--line); margin:1em 0; }
+  .cite { display:inline-block; font-size:11px; line-height:1; padding:3px 5px; margin:0 1px; border-radius:5px; background:var(--matcha-soft); color:var(--matcha); text-decoration:none; vertical-align:2px; font-weight:500; }
+  .status { display:inline-flex; align-items:center; gap:8px; color:var(--ink-2); font-size:14px; }
+  .dots { display:inline-flex; gap:4px; }
+  .dots i { width:6px; height:6px; border-radius:50%; background:var(--ink-3); animation:blink 1.2s infinite; }
+  .dots i:nth-child(2) { animation-delay:.2s; } .dots i:nth-child(3) { animation-delay:.4s; }
+  .sources { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  .sources a { font-size:12.5px; text-decoration:none; color:var(--ink-2); border:1px solid var(--line); background:var(--card); border-radius:999px; padding:3px 10px; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sources a:hover { border-color:var(--matcha); color:var(--matcha); }
+  .meta { display:flex; align-items:center; gap:4px; margin-top:6px; color:var(--ink-3); font-size:12px; opacity:0; transition:opacity .2s; }
+  .row:hover .meta, .meta.show { opacity:1; }
+  .meta .iconbtn { padding:4px; } .meta .iconbtn svg { width:15px; height:15px; }
+  .err { color:var(--shu); font-size:14px; text-align:center; margin:12px 0; }
+
+  /* ---------- composer ---------- */
+  .composer-wrap { position:fixed; left:0; right:0; bottom:0; padding:0 16px calc(16px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--paper) 30%); }
+  .composer { max-width:780px; margin:0 auto; display:flex; align-items:flex-end; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:22px; padding:8px 8px 8px 18px; box-shadow:var(--shadow); transition:border-color .15s; }
+  .composer:focus-within { border-color:var(--ink-3); }
+  .composer textarea { flex:1; border:none; outline:none; resize:none; background:none; color:var(--ink); font:inherit; padding:7px 0; max-height:200px; line-height:1.6; }
+  .send { flex:none; width:38px; height:38px; border-radius:50%; border:none; background:var(--ink); color:var(--paper); cursor:pointer; display:grid; place-items:center; transition:opacity .15s, transform .1s; }
+  .send:disabled { opacity:.25; cursor:default; }
+  .send:not(:disabled):active { transform:scale(.94); }
+  .send svg { width:18px; height:18px; }
+  .send.stop { background:var(--shu); }
+  .foot { max-width:780px; margin:8px auto 0; text-align:center; font-size:11.5px; color:var(--ink-3); }
+
+  @keyframes blink { 0%,80%,100% { opacity:.25 } 40% { opacity:1 } }
+  @keyframes rise { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
+  @keyframes fade { from { opacity:0 } to { opacity:1 } }
+  @media (max-width:640px) {
+    .brand small, .hide-sm { display:none; }
+    header { padding:8px 12px; gap:6px; }
+    .pill { padding:5px 10px; }
+    .welcome { padding-top:5vh; } .welcome h2 { font-size:25px; }
+  }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="leaf" viewBox="0 0 32 32"><path d="M6 26C6 14 14 6 27 5c0 13-8 21-21 21z" fill="var(--matcha)"/><path d="M7 25L20 12" stroke="var(--paper)" stroke-width="1.6" stroke-linecap="round"/></symbol>
+</svg>
+
 <header>
-  <h1>Gemma 聊天</h1>
-  <div><span id="who" style="font-size:14px;color:var(--muted)"></span><a href="/docs">API 文件</a><button id="logout" class="hidden">登出</button></div>
+  <a class="brand" href="/" aria-label="言の葉 首頁"><svg><use href="#leaf"/></svg><b class="mincho">言の葉</b><small>kotonoha</small></a>
+  <div class="spacer"></div>
+  <div class="tool hidden" id="tools">
+    <select class="pill" id="model" title="選擇模型"></select>
+    <button class="pill on" id="searchBtn" title="需要時自動上網查資料"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="hide-sm">上網搜尋</span></button>
+    <button class="iconbtn" id="newChat" title="新對話"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    <a class="iconbtn hide-sm" href="/docs" title="API 文件"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13.5 6l-3 12"/></svg></a>
+    <button class="iconbtn" id="logout" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
+  </div>
+  <a class="pill" id="docsLink" href="/docs">API 文件</a>
 </header>
-<main>
-  <form id="login" class="card">
-    <h2 id="formTitle" style="margin-top:0">登入</h2>
+
+<main id="auth">
+  <form class="authcard" id="authForm">
+    <div class="logo">
+      <svg><use href="#leaf"/></svg>
+      <h1 class="mincho">言の葉</h1>
+      <p>KOTONOHA</p>
+    </div>
+    <div class="tabs" id="tabs">
+      <button type="button" class="active" data-mode="login">登入</button>
+      <button type="button" data-mode="register" id="regTab">註冊</button>
+    </div>
     <label for="u">帳號</label><input id="u" autocomplete="username" required>
     <label for="p">密碼</label><input id="p" type="password" autocomplete="current-password" required>
     <div id="regFields" class="hidden">
       <label for="p2">再輸入一次密碼</label><input id="p2" type="password" autocomplete="new-password">
       <div id="inviteField"><label for="inv">邀請碼</label><input id="inv" autocomplete="off"></div>
-      <p class="muted" style="font-size:12px;color:var(--muted);margin:8px 0 0">帳號 3 到 32 個英數字或 _ . -，密碼至少 8 個字元</p>
+      <p class="hint">帳號 3–32 個英數字或 _ . -，密碼至少 8 個字元</p>
     </div>
-    <p id="loginErr" class="err" style="margin:12px 0 0"></p>
-    <button id="submitBtn" class="btn" style="margin-top:16px;width:100%">登入</button>
-    <p id="switchRow" class="hidden" style="text-align:center;font-size:14px;margin:14px 0 0"><span id="switchText">還沒有帳號？</span> <a href="#" id="switchMode" style="color:var(--accent)">註冊</a></p>
+    <p class="error" id="authErr"></p>
+    <button class="primary" id="authBtn">登入</button>
   </form>
-
-  <section id="chat" class="hidden">
-    <div class="row">模型 <select id="model"></select> <button id="clear" class="btn" style="padding:6px 10px;font-size:13px">清除對話</button></div>
-    <div id="log"></div>
-    <form class="send" id="send">
-      <textarea id="input" placeholder="輸入訊息，Enter 送出，Shift+Enter 換行" required></textarea>
-      <button class="btn" id="go">送出</button>
-    </form>
-  </section>
 </main>
+
+<main id="chat" class="hidden">
+  <div id="log"></div>
+  <div class="composer-wrap">
+    <form class="composer" id="send">
+      <textarea id="input" rows="1" placeholder="想問什麼呢？" aria-label="訊息"></textarea>
+      <button class="send" id="go" disabled aria-label="送出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </form>
+    <p class="foot">言の葉 會在需要時上網查資料，但仍可能出錯，重要資訊請再確認。</p>
+  </div>
+</main>
+
 <script>
 const $ = id => document.getElementById(id);
-let token = null, history = [];
-try { token = sessionStorage.getItem('token'); } catch {}
+const store = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
+const local = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let token = store.get('token'), history = [], busy = false, controller = null, mode = 'login', regMode = 'closed';
+let searchOn = local.get('search') !== 'off';
 
+const SUGGESTIONS = [
+  ['時事', '現在的台灣總統是誰？'],
+  ['寫作', '幫我寫一段給同事的感謝訊息'],
+  ['學習', '用簡單的方式解釋什麼是 API'],
+  ['日本語', '「言の葉」是什麼意思？'],
+];
+
+/* ---------- markdown（先跳脫 HTML，再處理少量語法） ---------- */
+function esc(s) { return s.replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+function inline(s, sources) {
+  return s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\[(\d{1,2})\]/g, (m, n) => {
+      const s = sources && sources[n - 1];
+      return s ? `<a class="cite" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(s.title)}">${n}</a>` : `<span class="cite">${n}</span>`;
+    });
+}
+function md(text, sources) {
+  const out = []; const lines = esc(text).split('\n'); let i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push(`<pre><code>${buf.join('\n')}</code></pre>`); continue; }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
+      const ordered = /^\s*\d/.test(l); const items = [];
+      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*+]|\d+[.)])\s+/, ''));
+      out.push(`<${ordered ? 'ol' : 'ul'}>${items.map(x => `<li>${inline(x, sources)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`); continue;
+    }
+    if (/^#{1,6}\s/.test(l)) { out.push(`<h4>${inline(l.replace(/^#+\s/, ''), sources)}</h4>`); i++; continue; }
+    if (/^&gt;\s?/.test(l)) { const buf = []; while (i < lines.length && /^&gt;\s?/.test(lines[i])) buf.push(lines[i++].replace(/^&gt;\s?/, '')); out.push(`<blockquote>${inline(buf.join('<br>'), sources)}</blockquote>`); continue; }
+    if (/^(\*{3,}|-{3,})\s*$/.test(l)) { out.push('<hr>'); i++; continue; }
+    if (!l.trim()) { i++; continue; }
+    const buf = []; while (i < lines.length && lines[i].trim() && !/^```|^\s*([-*+]|\d+[.)])\s+|^#{1,6}\s|^&gt;/.test(lines[i])) buf.push(lines[i++]);
+    out.push(`<p>${inline(buf.join('<br>'), sources)}</p>`);
+  }
+  return out.join('');
+}
+
+/* ---------- views ---------- */
 function show(loggedIn) {
-  $('login').classList.toggle('hidden', loggedIn);
+  $('auth').classList.toggle('hidden', loggedIn);
   $('chat').classList.toggle('hidden', !loggedIn);
-  $('logout').classList.toggle('hidden', !loggedIn);
-  if (loggedIn) loadModels();
+  $('tools').classList.toggle('hidden', !loggedIn);
+  $('docsLink').classList.toggle('hidden', loggedIn);
+  if (loggedIn) { loadModels(); renderWelcome(); $('input').focus(); }
 }
-function logout() { token = null; try { sessionStorage.removeItem('token'); sessionStorage.removeItem('who'); } catch {} $('who').textContent = ''; history = []; $('log').innerHTML = ''; show(false); }
-function add(cls, text) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('log').appendChild(d); d.scrollIntoView({ block: 'end' }); return d; }
-
-function addSources(el, sources) {
-  const box = document.createElement('div'); box.className = 'sources';
-  box.append('來源：');
-  sources.forEach((s, i) => {
-    const a = document.createElement('a'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    a.textContent = `[${i + 1}] ${s.title}`; box.append(a);
-  });
-  el.appendChild(box);
+function renderWelcome() {
+  const h = new Date().getHours();
+  const greet = h < 5 ? 'こんばんは' : h < 11 ? 'おはよう' : h < 18 ? 'こんにちは' : 'こんばんは';
+  $('log').innerHTML = `<div class="welcome"><svg><use href="#leaf"/></svg><h2 class="mincho">${greet}</h2><p>今天想聊些什麼？</p><div class="chips">${
+    SUGGESTIONS.map(([t, q]) => `<button class="chip" data-q="${esc(q)}"><span>${t}</span>${esc(q)}</button>`).join('')}</div></div>`;
+  $('log').querySelectorAll('.chip').forEach(b => b.onclick = () => { $('input').value = b.dataset.q; autosize(); $('send').requestSubmit(); });
 }
+function logout() { token = null; store.set('token', null); history = []; if (controller) controller.abort(); show(false); }
+function scrollDown() { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); }
 
-async function loadModels() {
-  const r = await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } });
-  if (r.status === 401) return logout();
-  const j = await r.json();
-  $('model').innerHTML = j.models.map(m => `<option ${m === j.default ? 'selected' : ''}>${m}</option>`).join('');
+function addUser(text) {
+  const row = document.createElement('div'); row.className = 'row me';
+  row.innerHTML = `<div class="bubble"></div>`; row.querySelector('.bubble').textContent = text;
+  $('log').appendChild(row); scrollDown();
 }
+function addBot() {
+  const row = document.createElement('div'); row.className = 'row bot';
+  row.innerHTML = `<div class="avatar"><svg><use href="#leaf"/></svg></div><div class="bubble"><div class="md"><span class="status"><span class="dots"><i></i><i></i><i></i></span></span></div></div>`;
+  $('log').appendChild(row); scrollDown();
+  return row;
+}
+const copyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></svg>';
+function finishBot(row, text, info, secs) {
+  const bubble = row.querySelector('.bubble');
+  const sources = info && info.sources || [];
+  bubble.querySelector('.md').innerHTML = md(text, sources);
+  if (sources.length) {
+    const box = document.createElement('div'); box.className = 'sources';
+    sources.forEach((s, i) => { const a = document.createElement('a'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = s.url; a.textContent = `${i + 1}. ${s.title}`; box.appendChild(a); });
+    bubble.appendChild(box);
+  }
+  const meta = document.createElement('div'); meta.className = 'meta';
+  meta.innerHTML = `<button class="iconbtn" title="複製">${copyIcon}</button><span>${secs.toFixed(1)} 秒${info && info.used ? ' · 已搜尋' : ''}</span>`;
+  meta.querySelector('button').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(text); meta.querySelector('span').textContent = '已複製'; };
+  bubble.appendChild(meta);
+}
+function showError(msg) { const d = document.createElement('div'); d.className = 'err'; d.textContent = msg; $('log').appendChild(d); scrollDown(); }
 
-let mode = 'login', regMode = 'closed';
+/* ---------- auth ---------- */
 fetch('/api/auth/config').then(r => r.json()).then(c => {
   regMode = c.registration;
-  $('switchRow').classList.toggle('hidden', regMode === 'closed');
+  $('regTab').classList.toggle('hidden', regMode === 'closed');
   $('inviteField').classList.toggle('hidden', regMode !== 'invite');
 }).catch(() => {});
 function setMode(m) {
   mode = m; const reg = m === 'register';
-  $('formTitle').textContent = $('submitBtn').textContent = reg ? '註冊' : '登入';
+  $('tabs').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+  $('authBtn').textContent = reg ? '建立帳號' : '登入';
   $('regFields').classList.toggle('hidden', !reg);
   $('p').autocomplete = reg ? 'new-password' : 'current-password';
-  $('switchText').textContent = reg ? '已經有帳號？' : '還沒有帳號？';
-  $('switchMode').textContent = reg ? '登入' : '註冊';
-  $('loginErr').textContent = '';
+  $('authErr').textContent = '';
 }
-$('switchMode').onclick = e => { e.preventDefault(); setMode(mode === 'login' ? 'register' : 'login'); };
-
-$('login').onsubmit = async e => {
-  e.preventDefault(); $('loginErr').textContent = '';
+$('tabs').querySelectorAll('button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+$('authForm').onsubmit = async e => {
+  e.preventDefault(); $('authErr').textContent = '';
   const body = { username: $('u').value.trim(), password: $('p').value };
   if (mode === 'register') {
-    if (body.password !== $('p2').value) return $('loginErr').textContent = '兩次密碼不一樣';
+    if (body.password !== $('p2').value) return $('authErr').textContent = '兩次輸入的密碼不一樣';
     if (regMode === 'invite') body.invite_code = $('inv').value.trim();
   }
-  $('submitBtn').disabled = true;
+  $('authBtn').disabled = true;
   try {
     const r = await fetch(mode === 'register' ? '/api/register' : '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json();
-    if (!r.ok) return $('loginErr').textContent = j.error?.message || '失敗';
-    token = j.token; try { sessionStorage.setItem('token', token); sessionStorage.setItem('who', j.user.username); } catch {}
-    $('who').textContent = j.user.username;
+    if (!r.ok) return $('authErr').textContent = j.error && j.error.message || '失敗了，請再試一次';
+    token = j.token; store.set('token', token);
     $('p').value = $('p2').value = ''; setMode('login'); show(true);
-  } catch { $('loginErr').textContent = '連線失敗'; }
-  finally { $('submitBtn').disabled = false; }
+  } catch { $('authErr').textContent = '連線失敗，請稍後再試'; }
+  finally { $('authBtn').disabled = false; }
 };
-try { $('who').textContent = token ? (sessionStorage.getItem('who') || '') : ''; } catch {}
+
+/* ---------- toolbar ---------- */
+async function loadModels() {
+  try {
+    const r = await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } });
+    if (r.status === 401) return logout();
+    const j = await r.json(); const saved = local.get('model');
+    const pick = j.models.includes(saved) ? saved : j.default;
+    $('model').innerHTML = j.models.map(m => `<option value="${esc(m)}" ${m === pick ? 'selected' : ''}>${esc(m.replace(':latest', ''))}</option>`).join('');
+  } catch {}
+}
+$('model').onchange = () => local.set('model', $('model').value);
+function paintSearch() { $('searchBtn').classList.toggle('on', searchOn); $('searchBtn').title = searchOn ? '上網搜尋：開（需要時自動查）' : '上網搜尋：關'; }
+$('searchBtn').onclick = () => { searchOn = !searchOn; local.set('search', searchOn ? 'on' : 'off'); paintSearch(); };
+paintSearch();
+$('newChat').onclick = () => { if (controller) controller.abort(); history = []; renderWelcome(); $('input').focus(); };
 $('logout').onclick = logout;
-$('clear').onclick = () => { history = []; $('log').innerHTML = ''; };
+
+/* ---------- composer ---------- */
+const sendIcon = $('go').innerHTML;
+const stopIcon = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
+function autosize() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; $('go').disabled = !busy && !t.value.trim(); }
+$('input').addEventListener('input', autosize);
 $('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('send').requestSubmit(); } });
+function setBusy(b) { busy = b; $('go').classList.toggle('stop', b); $('go').innerHTML = b ? stopIcon : sendIcon; $('go').setAttribute('aria-label', b ? '停止' : '送出'); autosize(); }
 
 $('send').onsubmit = async e => {
   e.preventDefault();
+  if (busy) { if (controller) controller.abort(); return; }
   const text = $('input').value.trim(); if (!text) return;
-  $('input').value = ''; $('go').disabled = true;
-  add('me', text); history.push({ role: 'user', content: text });
-  const bot = add('bot', '…'); let reply = '';
+  const welcome = $('log').querySelector('.welcome'); if (welcome) welcome.remove();
+  $('input').value = ''; autosize();
+  addUser(text); history.push({ role: 'user', content: text });
+  const row = addBot(); const mdEl = row.querySelector('.md');
+  let reply = '', info = null; const t0 = performance.now();
+  controller = new AbortController(); setBusy(true);
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ messages: history.slice(-20), model: $('model').value, stream: true }) });
-    if (r.status === 401) { bot.remove(); add('err', '登入已過期，請重新登入'); history.pop(); return setTimeout(logout, 1200); }
-    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error?.message || ('HTTP ' + r.status)); }
-    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    const r = await fetch('/api/chat', {
+      method: 'POST', signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ messages: history.slice(-20), model: $('model').value, stream: true, web_search: searchOn ? 'auto' : false }),
+    });
+    if (r.status === 401) { row.remove(); history.pop(); showError('登入已過期，請重新登入'); return setTimeout(logout, 1200); }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error && j.error.message || ('HTTP ' + r.status)); }
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '', raf = 0;
+    const paint = () => { raf = 0; mdEl.innerHTML = md(reply); scrollIfNear(); };
     while (true) {
       const { value, done } = await reader.read(); if (done) break;
       buf += dec.decode(value, { stream: true });
@@ -154,17 +381,26 @@ $('send').onsubmit = async e => {
         const data = (block.match(/^data: (.*)$/m) || [])[1]; if (!data) continue;
         const j = JSON.parse(data);
         if (ev === 'error') throw new Error(j.message);
-        if (ev === 'search') { if (!reply) bot.textContent = '🔍 正在搜尋：' + j.query + ' …'; continue; }
-        if (ev === 'done' && j.web_search && j.web_search.sources.length) addSources(bot, j.web_search.sources);
-        if (j.delta) { reply += j.delta; bot.textContent = reply; bot.scrollIntoView({ block: 'end' }); }
+        if (ev === 'search') { if (!reply) mdEl.innerHTML = `<span class="status"><span class="dots"><i></i><i></i><i></i></span>正在查「${esc(j.query)}」…</span>`; continue; }
+        if (ev === 'done') { info = j.web_search; continue; }
+        if (j.delta) { reply += j.delta; if (!raf) raf = requestAnimationFrame(paint); }
       }
     }
+    if (!reply) throw new Error('沒有收到回答，請再試一次');
     history.push({ role: 'assistant', content: reply });
+    finishBot(row, reply, info, (performance.now() - t0) / 1000);
   } catch (err) {
-    if (!reply) bot.remove(); history.pop();
-    add('err', '錯誤：' + err.message);
-  } finally { $('go').disabled = false; $('input').focus(); }
+    if (err.name === 'AbortError') {
+      if (reply) { history.push({ role: 'assistant', content: reply }); finishBot(row, reply + '\n\n*（已停止）*', info, (performance.now() - t0) / 1000); }
+      else { row.remove(); history.pop(); }
+    } else {
+      if (reply) finishBot(row, reply, info, (performance.now() - t0) / 1000); else row.remove();
+      history.pop(); showError('出了點問題：' + err.message);
+    }
+  } finally { controller = null; setBusy(false); $('input').focus(); }
 };
+function scrollIfNear() { if (window.innerHeight + window.scrollY > document.body.scrollHeight - 260) window.scrollTo(0, document.body.scrollHeight); }
+
 show(!!token);
 </script>
 </body>

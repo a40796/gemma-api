@@ -1,4 +1,6 @@
-# Gemma API
+# 言の葉 · kotonoha
+
+用 Gemma 的 AI 聊天服務與 API。
 
 把本機 Ollama 上的 Gemma 模型包成有登入驗證的 HTTP API
 
@@ -31,6 +33,8 @@ npm start
 | `JWT_EXPIRES_IN` | token 有效時間，預設 `1h` |
 | `WEB_SEARCH` | 設成 `off` 可關閉網路搜尋，預設開啟 |
 | `TAVILY_API_KEY` | 選填，[Tavily](https://app.tavily.com) 搜尋 API key（免費方案每月 1000 次）。沒設定時改用維基百科 |
+| `ASSISTANT_NAME` | 助理的名字，預設 `言の葉 Kotonoha` |
+| `OLLAMA_KEEP_ALIVE` | 模型留在記憶體多久，預設 `-1`（一直留著，回答比較快） |
 | `TZ_NAME` | 告訴模型「現在時間」用的時區，預設 `Asia/Taipei` |
 | `CORS_ORIGIN` | 選填，允許跨網域呼叫的網站，如 `https://kansoapp.org` |
 
