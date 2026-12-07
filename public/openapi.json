@@ -56,6 +56,15 @@
           "content": {
             "type": "string",
             "maxLength": 8000
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "format": "byte"
+            },
+            "description": "選填，只有 user 訊息可用：圖片的 base64（可帶 data:image/...;base64, 前綴），單張最大 8MB，每次請求最多 4 張。模型需支援 vision"
           }
         }
       }
@@ -339,6 +348,29 @@
                     "type": "boolean",
                     "default": false,
                     "description": "開啟思考模式（較準但慢）"
+                  },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "items": {
+                      "type": "string",
+                      "format": "byte"
+                    },
+                    "description": "搭配 prompt 使用的圖片（base64）"
+                  },
+                  "format": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "json"
+                        ]
+                      },
+                      {
+                        "type": "object"
+                      }
+                    ],
+                    "description": "結構化輸出：\"json\" 或 JSON Schema 物件，會交給 Ollama 的 format"
                   }
                 }
               }

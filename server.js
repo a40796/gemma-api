@@ -20,6 +20,9 @@ const ALLOWED_MODELS = (process.env.ALLOWED_MODELS || DEFAULT_MODEL)
 const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS) || 180000;
 const MAX_PROMPT_CHARS = Number(process.env.MAX_PROMPT_CHARS) || 8000;
 const MAX_MESSAGES = 50;
+const MAX_IMAGES = 4; // 每次請求最多幾張圖片
+const MAX_IMAGE_BYTES = Number(process.env.MAX_IMAGE_BYTES) || 8 * 1024 * 1024; // 單張圖片解碼後上限
+const BODY_LIMIT = process.env.BODY_LIMIT || '25mb'; // 圖片以 base64 傳，請求會比較大
 const CORS_ORIGIN = process.env.CORS_ORIGIN || ''; // 例如 https://kansoapp.org，空白代表不開 CORS
 // 註冊模式：open（任何人可註冊）、invite（需邀請碼）、closed（關閉註冊）
 const REGISTRATION = ['open', 'invite', 'closed'].includes(process.env.REGISTRATION) ? process.env.REGISTRATION : 'invite';
@@ -45,7 +48,7 @@ if (missing.length) {
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 'loopback'); // Cloudflare Tunnel 從本機轉進來
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: BODY_LIMIT }));
 
 // 基本安全標頭
 app.use((req, res, next) => {
@@ -178,10 +181,24 @@ function ollamaFailure(res, e) {
   return sendError(res, 502, 'ollama_error', '呼叫模型時發生錯誤');
 }
 
+// 檢查圖片：base64 字串陣列（可帶 data:image/...;base64, 前綴），回傳去掉前綴的陣列或錯誤
+const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+function checkImages(images) {
+  if (images === undefined) return { images: undefined };
+  if (!Array.isArray(images) || images.some(x => typeof x !== 'string')) return { error: 'images 需為 base64 字串陣列' };
+  const out = images.map(x => x.replace(/^data:image\/[a-z+.-]+;base64,/i, '').replace(/\s/g, ''));
+  for (const x of out) {
+    if (!x || !B64_RE.test(x)) return { error: 'images 內容不是有效的 base64' };
+    if (Math.floor(x.length * 3 / 4) > MAX_IMAGE_BYTES) return { error: `單張圖片不可超過 ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)}MB` };
+  }
+  return { images: out.length ? out : undefined, count: out.length };
+}
+
 // 把 body 轉成 Ollama messages
 function buildMessages(body) {
   const { prompt, messages, system } = body || {};
   let msgs;
+  let imageCount = 0;
   if (Array.isArray(messages)) {
     if (messages.length === 0 || messages.length > MAX_MESSAGES)
       return { error: `messages 需要 1 到 ${MAX_MESSAGES} 則` };
@@ -190,15 +207,26 @@ function buildMessages(body) {
         return { error: 'messages 每則需有 role（user/assistant/system）與字串 content' };
       if (m.content.length > MAX_PROMPT_CHARS) return { error: `單則訊息不可超過 ${MAX_PROMPT_CHARS} 字元` };
     }
-    msgs = messages.map(m => ({ role: m.role, content: m.content }));
+    msgs = [];
+    for (const m of messages) {
+      const img = checkImages(m.images);
+      if (img.error) return { error: img.error };
+      if (img.images && m.role !== 'user') return { error: '只有 user 訊息可以附圖片' };
+      imageCount += img.count || 0;
+      msgs.push(img.images ? { role: m.role, content: m.content, images: img.images } : { role: m.role, content: m.content });
+    }
   } else if (typeof prompt === 'string' && prompt.trim()) {
     if (prompt.length > MAX_PROMPT_CHARS) return { error: `prompt 不可超過 ${MAX_PROMPT_CHARS} 字元` };
-    msgs = [{ role: 'user', content: prompt }];
+    const img = checkImages(body.images);
+    if (img.error) return { error: img.error };
+    imageCount += img.count || 0;
+    msgs = [img.images ? { role: 'user', content: prompt, images: img.images } : { role: 'user', content: prompt }];
   } else {
     return { error: '請提供 prompt（字串）或 messages（陣列）' };
   }
+  if (imageCount > MAX_IMAGES) return { error: `每次最多 ${MAX_IMAGES} 張圖片` };
   if (typeof system === 'string' && system.trim()) msgs.unshift({ role: 'system', content: system.slice(0, MAX_PROMPT_CHARS) });
-  return { msgs };
+  return { msgs, imageCount };
 }
 
 function pickModel(body) {
@@ -359,6 +387,17 @@ async function chat(req, res) {
     return sendError(res, 400, 'bad_request', 'web_search 只能是 true、false 或 "auto"');
   const searchMode = !WEB_SEARCH_ENABLED ? 'off' : ws === true ? 'always' : ws === false ? 'off' : 'auto';
   const options = req.body.options && typeof req.body.options === 'object' ? pickOptions(req.body.options) : undefined;
+  // 結構化輸出：'json' 或 JSON Schema 物件，直接交給 Ollama 的 format
+  const format = req.body.format;
+  if (format !== undefined && format !== 'json' && (typeof format !== 'object' || format === null || Array.isArray(format)))
+    return sendError(res, 400, 'bad_request', 'format 只能是 "json" 或 JSON Schema 物件');
+  if (format && JSON.stringify(format).length > 20000) return sendError(res, 400, 'bad_request', 'format 太大');
+
+  if (built.imageCount) {
+    const caps = await capabilities(picked.model);
+    if (caps.length && !caps.includes('vision'))
+      return sendError(res, 400, 'vision_unsupported', `模型 ${picked.model} 不支援圖片`);
+  }
 
   // 客戶端斷線就取消模型生成
   const ac = new AbortController();
@@ -411,7 +450,7 @@ async function chat(req, res) {
     }
     msgs.unshift({ role: 'system', content: sys });
     // 思考模式很慢：預設關閉（可用 think: true 開啟）
-    const extra = { keep_alive: KEEP_ALIVE };
+    const extra = { keep_alive: KEEP_ALIVE, ...(format ? { format } : {}) };
     if (caps.includes('thinking')) extra.think = req.body.think === true;
 
     let result = await runOllama({ model: picked.model, messages: msgs, tools, options, ...extra }, ac.signal, onDelta);
